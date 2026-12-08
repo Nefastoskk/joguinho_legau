@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Um caminho até você</title>
+<meta name="claude:search" content="Um joguinho curto em pixel art em que uma personagem corre e pula por plataformas de blocos, em visão lateral, junta corações e chega a um pedido de namoro. Controla-se por botões na tela ou pelas setas do teclado.">
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+body{margin:0;background:#2b2250;color:#fff4e6;font:18px "Pixelify Sans",monospace;display:flex;flex-direction:column;align-items:center;gap:14px;padding:16px;user-select:none;-webkit-user-select:none}
+h1{font-size:24px;margin:0}
+canvas{width:min(100%,720px);image-rendering:pixelated;border:4px solid #fff4e6}
+#msg{min-height:3em;text-align:center;max-width:440px;margin:0}
+div{display:flex;gap:14px;flex-wrap:wrap;justify-content:center}
+button{font:inherit;font-size:22px;padding:14px 28px;background:#ff6b8b;color:#2b2250;border:0;box-shadow:4px 4px 0 #000;touch-action:none;cursor:pointer}
+[hidden]{display:none}
+</style>
+</head>
+<body>
+<h1>Um caminho até você</h1>
+<canvas id="c" width="240" height="144" aria-label="Jogo"></canvas>
+<p id="msg" aria-live="polite">Pegue os 3 corações. Pule com ▲ ou espaço.</p>
+<div id="ctrl"><button id="l" aria-label="Esquerda">◀</button><button id="j" aria-label="Pular">▲</button><button id="r" aria-label="Direita">▶</button></div>
+<div><button id="ed">Montar fase</button></div>
+<div id="tools" hidden><button data-k="#">Bloco</button><button data-k="h">Coração</button><button data-k=".">Apagar</button><button id="copy">Copiar fase</button></div>
+<textarea id="out" rows="4" cols="30" readonly hidden></textarea>
+<div id="ask" hidden><button id="yes">Sim!</button><button id="talk">Quero te responder pessoalmente</button></div>
+<script>
+// Personalize as frases aqui
+const FRASES=["Eu adoro o seu sorriso.","Conversar com você melhora meu dia.","Quero viver muito mais momentos com você."];
+const PEDIDO="Você quer namorar comigo? ♥";
+const $=id=>document.getElementById(id),g=$("c").getContext("2d");
+const T=8,END=960,G=112;
+let x=16,y=96,vy=0,dir=0,face=0,ground=true,safe=16,got=0,done=false,yes=false,t=0;
+const pits=[[22,25],[48,52],[78,82]];
+const plats=[[12,11,5],[18,8,4],[31,11,4],[36,8,4],[41,5,6],[55,11,4],[61,8,5],[69,11,3],[85,11,4],[91,8,5]];
+const hearts=[[19.5,6],[43.5,3],[63,6]].map(([c,r])=>({x:c*T,y:r*T,on:true}));
+const solid=c=>!pits.some(([a,b])=>c>=a&&c<b);
+// mapa: # bloco, h coração, . vazio
+let M=Array.from({length:18},(_,r)=>Array.from({length:120},(_,c)=>r>=14&&solid(c)?"#":"."));
+for(const [c,r,w] of plats)for(let i=0;i<w;i++)M[r][c+i]="#";
+for(const h of hearts)M[Math.floor(h.y/T)][Math.floor(h.x/T)]="h";
+try{const v=JSON.parse(localStorage.getItem("fase"));if(v&&v.length===18)M=v.map(r=>[...r])}catch(e){}
+const block_=(c,r)=>M[r]&&M[r][c]==="#";
+function readHearts(){hearts.length=0;M.forEach((row,r)=>row.forEach((k,c)=>k==="h"&&hearts.push({x:c*T,y:r*T,on:true})))}
+readHearts();
+let edit=false,ecam=0,tool="#";
+function reset(){x=16;y=96;vy=0;dir=0;safe=16;got=0;done=false;yes=false;readHearts();$("ask").hidden=true;$("ctrl").hidden=false}
+$("ed").onclick=()=>{edit=!edit;ecam=Math.max(0,Math.min(x-110,END-240));reset();$("tools").hidden=!edit;$("out").hidden=true;$("ed").textContent=edit?"Jogar":"Montar fase";$("msg").textContent=edit?"Escolha uma peça e toque na tela. ◀ ▶ movem o mapa.":"Pegue os corações!"};
+document.querySelectorAll("[data-k]").forEach(b=>b.onclick=()=>{tool=b.dataset.k;$("msg").textContent="Peça: "+b.textContent});
+$("c").onpointerdown=e=>{
+ if(!edit)return;const q=$("c").getBoundingClientRect();
+ const c=Math.floor(((e.clientX-q.left-4)/(q.width-8)*240+Math.round(ecam))/T),r=Math.floor((e.clientY-q.top-4)/(q.height-8)*144/T);
+ if(c<5||c>=112||!M[r])return;
+ M[r][c]=tool;readHearts();
+ try{localStorage.setItem("fase",JSON.stringify(M.map(a=>a.join(""))))}catch(e){}
+};
+$("copy").onclick=()=>{const o=$("out");o.hidden=false;o.value=M.map(a=>a.join("")).join("\n");o.select();
+ if(navigator.clipboard)navigator.clipboard.writeText(o.value).catch(()=>{});$("msg").textContent="Cole esse texto na conversa com o Claude."};
+function jump(){if(ground&&!done){vy=-3.6;ground=false}}
+function update(){
+ const old=y+16;
+ x=Math.max(0,Math.min(END-30,x+dir*1.3));
+ vy=Math.min(vy+.18,4);y+=vy;ground=false;
+ const feet=y+16;
+ const land=top=>{if(vy>=0&&old<=top&&feet>=top){y=top-16;vy=0;ground=true}};
+ const row=Math.ceil(old/T),last=Math.floor(feet/T);
+ for(let r=row;r<=last&&!ground;r++)if(block_(Math.floor((x+2)/T),r)||block_(Math.floor((x+8)/T),r))land(r*T);
+ if(ground){const r=(y+16)/T;if(block_(Math.floor((x-8)/T),r)&&block_(Math.floor((x+18)/T),r))safe={x,y}}
+ if(y>150){x=safe.x||16;y=safe.y??G-16;vy=0}
+ for(const h of hearts)if(h.on&&Math.abs(x+5-h.x-3)<9&&Math.abs(y+8-h.y-3)<12){h.on=false;$("msg").textContent=FRASES[got++%FRASES.length]}
+ if(x>=END-34&&ground){
+  if(got<hearts.length){if(dir>0)$("msg").textContent="Faltam corações! Volte para buscar."}
+  else{done=true;dir=0;$("msg").textContent=PEDIDO;$("ctrl").hidden=true;$("ask").hidden=false}
+ }
+}
+function box(c,a,b,w,h){g.fillStyle=c;g.fillRect(Math.round(a),Math.round(b),w,h)}
+function heart(a,b){["0110110","1111111","1111111","0111110","0011100","0001000"].forEach((r,j)=>[...r].forEach((v,i)=>+v&&box("#ff4d73",a+i,b+j,1,1)))}
+// o=contorno h=cabelo l=brilho s=pele e=olho w=branco c=bochecha m=boca r=roupa d=sombra f=laço p=calça b=sapato
+const GIRL=["....oooo....","..oohhhhff..",".ohhllhhffo.",".ohlhhhhhho.","ohhhsssshhho","ohggggsgggg.","ohgwegggweg.","ohggggsgggg.","ohhhsmmshhho","ohhorwwrohho",".oosrrrrsoo.","..srrrrrrs..","...dffffd...","..rrrrrrrr..",".drrdrrdrrd."];
+const BOY=["...oooooo...","..ohlhhlho..",".ohhhlhhhho.",".ohlhhhhlho.",".ohssssssho.","..osssssso..","..ggggsgggg.","..gwegggweg.","..ggggsgggg.","..osssssso..","...ssmmss...","..orrwwrro..",".orrrwwrrro.",".orrrwwrrro.",".srdrwwrdrs.",".sodrrrrdos.","...pppppp...","...ppoopp..."];
+function person(a,b,hair,shirt,girl,step){
+ a=Math.round(a)-1;const map=girl?GIRL:BOY,n=map.length;b=Math.round(b)+13-n;
+ const C={o:"#2a1a22",h:hair,l:girl?"#b58a52":"#3d2c28",s:girl?"#ffd9c2":"#7a4a2e",g:girl?"#111":"#d8dde6",e:"#2a1a22",w:"#fff",c:"#f0808c",m:girl?"#b5485a":"#4a2320",r:shirt,d:girl?"#6fbfb5":"#34369a",f:"#ff6b8b",p:"#3b3f55",b:"#7a3b2e"};
+ map.forEach((row,j)=>[...row].forEach((k,i)=>C[k]&&box(C[k],a+(girl&&face?11-i:i),b+j,1,1)));
+ const leg=girl?"s":"p";
+ for(const [px,up] of [[3,step],[7,0]]){const q=a+px+(step?(px<5?-1:1):0);box(C[leg],q,b+n,2,2-up);box(C.b,q,b+n+2-up,2,1);box(C.b,q+(girl&&face?-1:2),b+n+2-up,1,1)}
+}
+function block(a,b,top){
+ box("#8a5a44",a,b,8,8);box("#6e4535",a+1,b+4,2,2);box("#a87358",a+5,b+6,2,1);
+ if(top){box("#4fae5d",a,b,8,3);box("#8be07a",a,b,8,1);box("#4fae5d",a+3,b+3,2,1)}
+}
+function draw(){
+ t++;if(edit)ecam=Math.max(0,Math.min(END-240,ecam+dir*2));else if(!done)update();
+ const cam=Math.round(edit?ecam:Math.max(0,Math.min(x-110,END-240)));
+ box("#5aa9e6",0,0,240,60);box("#8fcaf2",0,60,240,84);
+ for(let i=0;i<12;i++){const a=i*90-cam*.3;box("#fff",a,14+i%3*9,22,6);box("#fff",a+5,10+i%3*9,10,5)}
+ for(let i=0;i<20;i++){const a=i*50-cam*.5;for(let k=0;k<6;k++)box("#4e8f7a",a+k*5,82+k*5,60-k*10,32)}
+ for(const c of [7,29,45,66,74,99,111]){const a=c*T-cam;box("#6e4535",a+2,88,4,24);box("#2f7d46",a-6,72,20,18);box("#3f9b57",a-2,66,12,8)}
+ M.forEach((row,r)=>row.forEach((k,c)=>k==="#"&&block(c*T-cam,r*T,!block_(c,r-1))));
+ for(const h of hearts)if(h.on)heart(h.x-cam,h.y+Math.round(Math.sin(t/12)*2));
+ person(END-18-cam,G-16,"#161012","#4d4fd6",false,0);heart(END-26-cam,G-8);
+ if(dir)face=dir<0;
+ person(x-cam,y,"#8f6638","#a8e0d8",true,dir&&ground?Math.floor(t/8)%2:0);
+ if(yes)for(let i=0;i<20;i++)heart((i*37)%233,144-((t+i*23)%155));
+}
+setInterval(draw,1000/60);
+for(const [id,d] of [["l",-1],["r",1]]){
+ const b=$(id);b.onpointerdown=()=>dir=d;
+ b.onpointerup=b.onpointerleave=b.onpointercancel=()=>dir=0;
+ b.oncontextmenu=e=>e.preventDefault();
+}
+$("j").onpointerdown=jump;
+const K={ArrowLeft:-1,ArrowRight:1};
+onkeydown=e=>{if([" ","ArrowUp"].includes(e.key)&&!done){e.preventDefault();jump()}if(K[e.key]){e.preventDefault();dir=K[e.key]}};
+onkeyup=e=>{if(K[e.key])dir=0};
+$("yes").onclick=()=>{yes=true;$("ask").hidden=true;$("msg").textContent="Eba! Me manda um print e vem comemorar comigo ♥"};
+$("talk").onclick=()=>{$("ask").hidden=true;$("msg").textContent="Combinado. Me chama, que eu quero te ouvir ♥"};
+</script>
+</body>
+</html>
